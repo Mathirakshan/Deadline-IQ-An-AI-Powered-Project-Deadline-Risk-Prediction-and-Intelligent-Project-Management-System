@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="100%" height="100%">
+  <defs>
+    <!-- Background Gradient -->
+    <linearGradient id="shieldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0f172a" />
+      <stop offset="100%" stop-color="#020617" />
+    </linearGradient>
+    
+    <!-- Accent Gradient (Blue + Purple) -->
+    <linearGradient id="brandGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#3b82f6" />
+      <stop offset="50%" stop-color="#8b5cf6" />
+      <stop offset="100%" stop-color="#d946ef" />
+    </linearGradient>
+    
+    <!-- Light Glow Gradient -->
+    <linearGradient id="glowGrad" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#2563eb" stop-opacity="0.1" />
+      <stop offset="100%" stop-color="#7c3aed" stop-opacity="0.8" />
+    </linearGradient>
+  </defs>
+
+  <!-- Outer Shield Shape (Background) -->
+  <path d="M256,48 C370,48 432,96 432,208 C432,336 340,416 256,464 C172,416 80,336 80,208 C80,96 142,48 256,48 Z" 
+        fill="url(#shieldGrad)" 
+        stroke="url(#brandGrad)" 
+        stroke-width="12" 
+        stroke-linejoin="round" />
+
+  <!-- Subtle Inner Shield Accent Line -->
+  <path d="M256,76 C344,76 394,116 394,208 C394,306 318,374 256,416 C194,374 118,306 118,208 C118,116 168,76 256,76 Z" 
+        fill="none" 
+        stroke="#1e293b" 
+        stroke-width="4" />
+
+  <!-- Modern Graphic Group -->
+  <g transform="translate(136, 120)">
+    <!-- Stylized "D" & "Clock" merged path -->
+    <!-- The outer arc forms the round of the D, the vertical stem is the backbone -->
+    <!-- Stem of D (and part of a rising chart bar) -->
+    <rect x="0" y="20" width="36" height="200" rx="10" fill="url(#brandGrad)" />
+    
+    <!-- Circular body of the "D", which also serves as the Clock Dial -->
+    <circle cx="100" cy="120" r="85" fill="none" stroke="url(#brandGrad)" stroke-width="24" />
+    
+    <!-- Inner dial indicators for the clock concept -->
+    <circle cx="100" cy="120" r="60" fill="none" stroke="#334155" stroke-dasharray="10 8" stroke-width="4" />
+    
+    <!-- Clock Hands (showing approx 10:10 for balance and deadline concept) -->
+    <path d="M100,120 L100,70" stroke="url(#brandGrad)" stroke-width="12" stroke-linecap="round" />
+    <path d="M100,120 L145,100" stroke="#f1f5f9" stroke-width="8" stroke-linecap="round" />
+    <circle cx="100" cy="120" r="14" fill="#ffffff" stroke="#7c3aed" stroke-width="4" />
+
+    <!-- Analytics Graph: Zigzag trendline pointing upward overlay -->
+    <!-- It sweeps from the left bottom of D up through the clock to the top right -->
+    <path d="M-20,180 L35,130 L90,160 L200,60" 
+          fill="none" 
+          stroke="#38bdf8" 
+          stroke-width="14" 
+          stroke-linecap="round" 
+          stroke-linejoin="round"
+          filter="drop-shadow(0px 8px 12px rgba(56, 189, 248, 0.4))" />
+          
+    <!-- Upward arrow head on the graph -->
+    <path d="M175,60 L200,60 L200,85" 
+          fill="none" 
+          stroke="#38bdf8" 
+          stroke-width="14" 
+          stroke-linecap="round" 
+          stroke-linejoin="round" />
+          
+    <!-- Analytics Data Nodes (circles at peaks) -->
+    <circle cx="35" cy="130" r="8" fill="#ffffff" stroke="#2563eb" stroke-width="3" />
+    <circle cx="90" cy="160" r="8" fill="#ffffff" stroke="#2563eb" stroke-width="3" />
+    <circle cx="200" cy="60" r="10" fill="#38bdf8" />
+  </g>
+</svg>

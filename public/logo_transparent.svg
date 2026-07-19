@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 320" width="100%" height="100%">
+  <defs>
+    <!-- Accent Gradient (Blue + Purple) -->
+    <linearGradient id="brandGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#3b82f6" />
+      <stop offset="50%" stop-color="#8b5cf6" />
+      <stop offset="100%" stop-color="#d946ef" />
+    </linearGradient>
+  </defs>
+
+  <!-- Modern Graphic Group -->
+  <g transform="translate(40, 40)">
+    <!-- Stem of D -->
+    <rect x="0" y="20" width="36" height="200" rx="10" fill="url(#brandGrad)" />
+    
+    <!-- Circular body of the "D" / Clock Dial -->
+    <circle cx="100" cy="120" r="85" fill="none" stroke="url(#brandGrad)" stroke-width="24" />
+    
+    <!-- Inner dial indicators -->
+    <circle cx="100" cy="120" r="60" fill="none" stroke="#64748b" stroke-dasharray="8 6" stroke-width="3" />
+    
+    <!-- Clock Hands -->
+    <path d="M100,120 L100,70" stroke="url(#brandGrad)" stroke-width="12" stroke-linecap="round" />
+    <path d="M100,120 L145,100" stroke="#475569" stroke-width="8" stroke-linecap="round" />
+    <circle cx="100" cy="120" r="14" fill="#ffffff" stroke="#7c3aed" stroke-width="4" />
+
+    <!-- Analytics Graph: Zigzag trendline pointing upward overlay -->
+    <path d="M-20,180 L35,130 L90,160 L200,60" 
+          fill="none" 
+          stroke="#0ea5e9" 
+          stroke-width="14" 
+          stroke-linecap="round" 
+          stroke-linejoin="round"
+          filter="drop-shadow(0px 6px 8px rgba(14, 165, 233, 0.4))" />
+          
+    <!-- Upward arrow head on the graph -->
+    <path d="M175,60 L200,60 L200,85" 
+          fill="none" 
+          stroke="#0ea5e9" 
+          stroke-width="14" 
+          stroke-linecap="round" 
+          stroke-linejoin="round" />
+          
+    <!-- Analytics Data Nodes -->
+    <circle cx="35" cy="130" r="8" fill="#ffffff" stroke="#0284c7" stroke-width="3" />
+    <circle cx="90" cy="160" r="8" fill="#ffffff" stroke="#0284c7" stroke-width="3" />
+    <circle cx="200" cy="60" r="10" fill="#0ea5e9" />
+  </g>
+</svg>
