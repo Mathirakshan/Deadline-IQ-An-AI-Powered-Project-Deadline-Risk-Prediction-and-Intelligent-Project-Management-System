@@ -1,31 +1,54 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useEffect, useRef } from 'react';
 import { useApp } from '../context/AppContext';
 import { 
   Lock, 
   Mail, 
   User as UserIcon, 
   Shield, 
-  Briefcase, 
   Zap, 
   Eye, 
   EyeOff, 
   ChevronRight, 
   AlertCircle,
-  CheckCircle2
+  CheckCircle2,
+  RefreshCw,
+  KeyRound,
+  ArrowLeft,
 } from 'lucide-react';
 import { LogoIcon } from './LogoIcon';
 
 export default function Auth() {
-  const { login, register, theme } = useApp();
-  const [tab, setTab] = useState('login'); // 'login' | 'register' | 'forgot'
+  const { 
+    login, register, theme,
+    verifyEmailOTP, resendVerificationOTP,
+    requestPasswordReset, verifyPasswordResetCode, performPasswordReset,
+  } = useApp();
+
+  // Tab state: 'login' | 'register' | 'verify-email' | 'forgot' | 'forgot-otp' | 'reset-password' | 'reset-success'
+  const [tab, setTab] = useState('login');
+
+  // Shared fields
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
-  const [role, setRole] = useState('Team Member'); // 'Admin' | 'Project Manager' | 'Team Member'
+  const [role, setRole] = useState('Team Member');
   const [rememberMe, setRememberMe] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [loading, setLoading] = useState(false);
-  
+
+  // OTP input (6 separate digit boxes)
+  const [otpDigits, setOtpDigits] = useState(['', '', '', '', '', '']);
+  const otpRefs = useRef([]);
+
+  // Password reset fields
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+
+  // Countdown timer for OTP resend cooldown
+  const [resendCountdown, setResendCountdown] = useState(0);
+  const countdownRef = useRef(null);
+
   // Validation and animations
   const [error, setError] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
@@ -36,77 +59,251 @@ export default function Auth() {
     setTimeout(() => setShake(false), 500);
   };
 
+  const clearMessages = () => { setError(''); setSuccessMsg(''); };
+
+  const switchTab = useCallback((newTab) => {
+    clearMessages();
+    setOtpDigits(['', '', '', '', '', '']);
+    setTab(newTab);
+  }, []);
+
+  /** Starts a countdown timer for the resend button */
+  const startResendCountdown = useCallback((seconds = 60) => {
+    setResendCountdown(seconds);
+    if (countdownRef.current) clearInterval(countdownRef.current);
+    if (seconds <= 0) return;
+    countdownRef.current = setInterval(() => {
+      setResendCountdown(prev => {
+        if (prev <= 1) { clearInterval(countdownRef.current); return 0; }
+        return prev - 1;
+      });
+    }, 1000);
+  }, []);
+
+  useEffect(() => () => { if (countdownRef.current) clearInterval(countdownRef.current); }, []);
+
+  /** OTP digit input handler — auto-advance to next box on input */
+  const handleOtpChange = (index, value) => {
+    if (!/^\d*$/.test(value)) return; // digits only
+    const digits = [...otpDigits];
+    digits[index] = value.slice(-1);
+    setOtpDigits(digits);
+    if (value && index < 5) {
+      otpRefs.current[index + 1]?.focus();
+    }
+  };
+
+  const handleOtpKeyDown = (index, e) => {
+    if (e.key === 'Backspace' && !otpDigits[index] && index > 0) {
+      otpRefs.current[index - 1]?.focus();
+    }
+  };
+
+  const handleOtpPaste = (e) => {
+    e.preventDefault();
+    const pasted = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, 6);
+    if (pasted.length === 6) {
+      setOtpDigits(pasted.split(''));
+      otpRefs.current[5]?.focus();
+    }
+  };
+
+  const getOtpCode = () => otpDigits.join('');
+
+  // ─── FORM SUBMIT HANDLER ───────────────────────────────────────────────────
   const handleSubmit = useCallback(async (e) => {
     e.preventDefault();
-    setError('');
-    setSuccessMsg('');
+    clearMessages();
 
-    // Input Validation
+    // LOGIN
     if (tab === 'login') {
-      if (!email || !password) {
-        setError('Please fill in all fields.');
-        triggerShake();
-        return;
-      }
+      if (!email || !password) { setError('Please fill in all fields.'); triggerShake(); return; }
       setLoading(true);
       try {
         const res = await login(email, password);
         if (!res.success) {
-          setError(res.message);
+          if (res.emailNotVerified) {
+            setLoading(false);
+            startResendCountdown(0);
+            switchTab('verify-email');
+            setSuccessMsg('Your email is not yet verified. A verification code was sent to your inbox.');
+            return;
+          }
+          setError(res.message || 'Login failed. Please check your credentials.');
           triggerShake();
         }
-      } catch (err) {
+      } catch {
         setError('Could not connect to the authentication server.');
         triggerShake();
       } finally {
         setLoading(false);
       }
+
+    // REGISTER
     } else if (tab === 'register') {
-      if (!name || !email || !password) {
-        setError('Please fill in all fields.');
-        triggerShake();
-        return;
-      }
-      if (password.length < 8) {
-        setError('Password must be at least 8 characters long.');
-        triggerShake();
-        return;
-      }
+      if (!name || !email || !password) { setError('Please fill in all fields.'); triggerShake(); return; }
+      if (password.length < 8) { setError('Password must be at least 8 characters long.'); triggerShake(); return; }
       setLoading(true);
       try {
         const res = await register(name, email, password, role);
         if (!res.success) {
           setError(res.message);
           triggerShake();
+        } else if (res.requiresEmailVerification) {
+          startResendCountdown(60);
+          switchTab('verify-email');
+          setSuccessMsg(`A 6-digit code was sent to ${res.email || email}. Enter it below to activate your account.`);
         }
-      } catch (err) {
+      } catch {
         setError('Could not connect to the authentication server.');
         triggerShake();
       } finally {
         setLoading(false);
       }
-    } else {
-      // Forgot password simulation
-      if (!email || !email.includes('@')) {
-        setError('Please enter a valid email address.');
-        triggerShake();
-        return;
-      }
+
+    // VERIFY EMAIL
+    } else if (tab === 'verify-email') {
+      const code = getOtpCode();
+      if (code.length < 6) { setError('Please enter all 6 digits of the verification code.'); triggerShake(); return; }
       setLoading(true);
-      setTimeout(() => {
+      try {
+        const res = await verifyEmailOTP(email, code);
+        if (!res.success) {
+          setError(res.message || 'Incorrect or expired code.');
+          triggerShake();
+          setOtpDigits(['', '', '', '', '', '']);
+          otpRefs.current[0]?.focus();
+        } else {
+          clearMessages();
+          switchTab('login');
+          setSuccessMsg('✓ Email verified successfully! You can now sign in.');
+        }
+      } catch {
+        setError('Could not connect to server.');
+        triggerShake();
+      } finally {
         setLoading(false);
-        setSuccessMsg('Reset code sent! Simulation: Check email inbox for password reset instructions.');
-      }, 900);
+      }
+
+    // FORGOT PASSWORD — Step 1: Enter email
+    } else if (tab === 'forgot') {
+      const emailRegex = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
+      if (!email || !emailRegex.test(email)) { setError('Please enter a valid email address.'); triggerShake(); return; }
+      setLoading(true);
+      try {
+        await requestPasswordReset(email);
+        startResendCountdown(60);
+        switchTab('forgot-otp');
+        setSuccessMsg('If an account exists for this email, a reset code has been sent. Check your inbox.');
+      } catch {
+        setError('Could not connect to server.');
+        triggerShake();
+      } finally {
+        setLoading(false);
+      }
+
+    // FORGOT PASSWORD — Step 2: Enter OTP
+    } else if (tab === 'forgot-otp') {
+      const code = getOtpCode();
+      if (code.length < 6) { setError('Please enter all 6 digits of the reset code.'); triggerShake(); return; }
+      setLoading(true);
+      try {
+        const res = await verifyPasswordResetCode(email, code);
+        if (!res.success) {
+          setError(res.message || 'Incorrect or expired reset code.');
+          triggerShake();
+          setOtpDigits(['', '', '', '', '', '']);
+          otpRefs.current[0]?.focus();
+        } else {
+          switchTab('reset-password');
+          clearMessages();
+        }
+      } catch {
+        setError('Could not connect to server.');
+        triggerShake();
+      } finally {
+        setLoading(false);
+      }
+
+    // RESET PASSWORD — Step 3: New password
+    } else if (tab === 'reset-password') {
+      if (!newPassword || !confirmPassword) { setError('Please fill in both password fields.'); triggerShake(); return; }
+      if (newPassword.length < 8) { setError('Password must be at least 8 characters long.'); triggerShake(); return; }
+      if (newPassword !== confirmPassword) { setError('Passwords do not match.'); triggerShake(); return; }
+      const code = getOtpCode();
+      setLoading(true);
+      try {
+        const res = await performPasswordReset(email, code, newPassword);
+        if (!res.success) {
+          setError(res.message || 'Password reset failed. Please start over.');
+          triggerShake();
+        } else {
+          switchTab('reset-success');
+        }
+      } catch {
+        setError('Could not connect to server.');
+        triggerShake();
+      } finally {
+        setLoading(false);
+      }
     }
-  }, [tab, email, password, name, role, login, register]);
+  }, [tab, email, password, name, role, newPassword, confirmPassword, otpDigits, login, register, verifyEmailOTP, requestPasswordReset, verifyPasswordResetCode, performPasswordReset, startResendCountdown, switchTab]);
 
+  // Resend OTP handler
+  const handleResend = useCallback(async () => {
+    if (resendCountdown > 0 || loading) return;
+    clearMessages();
+    setLoading(true);
+    try {
+      if (tab === 'verify-email') {
+        await resendVerificationOTP(email);
+        setSuccessMsg('A new verification code has been sent to your email.');
+      } else if (tab === 'forgot-otp') {
+        await requestPasswordReset(email);
+        setSuccessMsg('A new reset code has been sent to your email.');
+      }
+      setOtpDigits(['', '', '', '', '', '']);
+      startResendCountdown(60);
+    } catch {
+      setError('Could not resend code. Please try again.');
+    } finally {
+      setLoading(false);
+    }
+  }, [tab, email, resendCountdown, loading, resendVerificationOTP, requestPasswordReset, startResendCountdown]);
 
+  // ─── PAGE TITLES & SUBTITLES ──────────────────────────────────────────────
+  const getTitle = () => {
+    switch(tab) {
+      case 'login': return 'Sign in to workspace';
+      case 'register': return 'Create your account';
+      case 'verify-email': return 'Verify Your Email';
+      case 'forgot': return 'Forgot Password';
+      case 'forgot-otp': return 'Enter Reset Code';
+      case 'reset-password': return 'Create New Password';
+      case 'reset-success': return 'Password Reset!';
+      default: return '';
+    }
+  };
+
+  const getSubtitle = () => {
+    switch(tab) {
+      case 'login': return 'Enter your credentials to access planning grids.';
+      case 'register': return 'Get started with a free team account.';
+      case 'verify-email': return `We sent a 6-digit code to ${email || 'your email'}.`;
+      case 'forgot': return 'Enter your email to receive a secure reset code.';
+      case 'forgot-otp': return `Enter the 6-digit code sent to ${email || 'your email'}.`;
+      case 'reset-password': return 'Choose a strong new password for your account.';
+      case 'reset-success': return 'Your password has been updated successfully.';
+      default: return '';
+    }
+  };
+
+  const isOtpScreen = tab === 'verify-email' || tab === 'forgot-otp';
 
   return (
     <div style={styles.authContainer}>
-      {/* LEFT PANEL: Elegant SaaS brand illustration & details */}
+      {/* LEFT PANEL: Brand illustration */}
       <div style={styles.brandPanel} className="auth-brand-panel">
-        {/* Animated background glowing gradient blobs */}
         <div style={styles.blob1} />
         <div style={styles.blob2} />
         <div style={styles.blob3} />
@@ -160,7 +357,7 @@ export default function Auth() {
         </div>
       </div>
 
-      {/* RIGHT PANEL: Sleek glassmorphism login form */}
+      {/* RIGHT PANEL: Auth forms */}
       <div style={{
         ...styles.formPanel,
         background: theme === 'dark' 
@@ -174,13 +371,13 @@ export default function Auth() {
           }} 
           className="auth-glass-card"
         >
-          {/* Logo only visible on mobile headers */}
+          {/* Mobile logo */}
           <div style={styles.mobileLogoHeader}>
             <LogoIcon size={28} />
             <span style={styles.mobileBrandName}>DeadlineIQ</span>
           </div>
 
-          {/* Circular Avatar Placeholder */}
+          {/* Avatar icon */}
           <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '24px' }}>
             <div style={{
               width: '80px',
@@ -194,43 +391,44 @@ export default function Auth() {
               justifyContent: 'center',
               boxShadow: 'var(--shadow-sm)'
             }}>
-              <UserIcon size={36} style={{ color: 'var(--text-muted)' }} />
+              {isOtpScreen ? (
+                <KeyRound size={36} style={{ color: 'var(--color-purple)' }} />
+              ) : tab === 'reset-success' ? (
+                <CheckCircle2 size={36} style={{ color: '#10b981' }} />
+              ) : (
+                <UserIcon size={36} style={{ color: 'var(--text-muted)' }} />
+              )}
             </div>
           </div>
 
-          <h3 style={styles.formTitle}>
-            {tab === 'login' && 'Sign in to workspace'}
-            {tab === 'register' && 'Create your account'}
-            {tab === 'forgot' && 'Reset your password'}
-          </h3>
-          <p style={styles.formSubtitle}>
-            {tab === 'login' && 'Enter your credentials to access planning grids.'}
-            {tab === 'register' && 'Get started with a free team account.'}
-            {tab === 'forgot' && 'Enter email to receive security code.'}
-          </p>
+          <h3 style={styles.formTitle}>{getTitle()}</h3>
+          <p style={styles.formSubtitle}>{getSubtitle()}</p>
 
-          {/* Tabs Selector */}
-          {tab !== 'forgot' && (
+          {/* Login / Register Tab Selector */}
+          {(tab === 'login' || tab === 'register') && (
             <div style={styles.tabs}>
               <button 
                 type="button" 
+                id="auth-tab-login"
                 style={{...styles.tabButton, ...(tab === 'login' ? styles.activeTab : {})}}
-                onClick={() => { setTab('login'); setError(''); setSuccessMsg(''); }}
+                onClick={() => { switchTab('login'); }}
               >
                 Log In
               </button>
               <button 
-                type="button" 
+                type="button"
+                id="auth-tab-register"
                 style={{...styles.tabButton, ...(tab === 'register' ? styles.activeTab : {})}}
-                onClick={() => { setTab('register'); setError(''); setSuccessMsg(''); }}
+                onClick={() => { switchTab('register'); }}
               >
                 Register
               </button>
             </div>
           )}
 
+          {/* Error / Success Alerts */}
           {error && (
-            <div style={styles.errorAlert} className="shake-target">
+            <div style={styles.errorAlert}>
               <AlertCircle size={16} />
               <span>{error}</span>
             </div>
@@ -243,14 +441,17 @@ export default function Auth() {
             </div>
           )}
 
-          {/* Form */}
+          {/* ── FORM ──────────────────────────────────────────────────────── */}
           <form onSubmit={handleSubmit} style={styles.form}>
+
+            {/* ── REGISTER FIELDS ── */}
             {tab === 'register' && (
               <div className="form-group">
                 <label className="form-label">Full Name</label>
                 <div style={styles.inputWrapper}>
                   <UserIcon size={16} style={styles.inputIcon} />
                   <input
+                    id="register-name"
                     type="text"
                     className="form-input"
                     placeholder="Alex Johnson"
@@ -263,28 +464,34 @@ export default function Auth() {
               </div>
             )}
 
-            <div className="form-group">
-              <label className="form-label">Email Address</label>
-              <div style={styles.inputWrapper}>
-                <Mail size={16} style={styles.inputIcon} />
-                <input
-                  type="email"
-                  className="form-input"
-                  placeholder="name@company.com"
-                  style={styles.inputWithIcon}
-                  value={email}
-                  onChange={e => setEmail(e.target.value)}
-                  required
-                />
+            {/* ── EMAIL FIELD (login, register, forgot) ── */}
+            {(tab === 'login' || tab === 'register' || tab === 'forgot') && (
+              <div className="form-group">
+                <label className="form-label">Email Address</label>
+                <div style={styles.inputWrapper}>
+                  <Mail size={16} style={styles.inputIcon} />
+                  <input
+                    id={`auth-email-${tab}`}
+                    type="email"
+                    className="form-input"
+                    placeholder="name@company.com"
+                    style={styles.inputWithIcon}
+                    value={email}
+                    onChange={e => setEmail(e.target.value)}
+                    required
+                  />
+                </div>
               </div>
-            </div>
+            )}
 
-            {tab !== 'forgot' && (
+            {/* ── PASSWORD FIELD (login, register) ── */}
+            {(tab === 'login' || tab === 'register') && (
               <div className="form-group">
                 <label className="form-label">Password</label>
                 <div style={styles.inputWrapper}>
                   <Lock size={16} style={styles.inputIcon} />
                   <input
+                    id={`auth-password-${tab}`}
                     type={showPassword ? 'text' : 'password'}
                     className="form-input"
                     placeholder="••••••••"
@@ -304,12 +511,14 @@ export default function Auth() {
               </div>
             )}
 
+            {/* ── ROLE SELECTOR (register) ── */}
             {tab === 'register' && (
               <div className="form-group">
                 <label className="form-label">Default Workspace Role</label>
                 <div style={styles.inputWrapper}>
                   <Shield size={16} style={styles.inputIcon} />
                   <select
+                    id="register-role"
                     className="form-input"
                     style={styles.inputWithIcon}
                     value={role}
@@ -323,11 +532,13 @@ export default function Auth() {
               </div>
             )}
 
+            {/* ── REMEMBER ME + FORGOT PASSWORD (login) ── */}
             {tab === 'login' && (
               <div style={styles.row}>
                 <label style={styles.checkboxLabel}>
                   <input
                     type="checkbox"
+                    id="login-remember-me"
                     checked={rememberMe}
                     onChange={e => setRememberMe(e.target.checked)}
                     style={styles.checkbox}
@@ -336,41 +547,194 @@ export default function Auth() {
                 </label>
                 <button
                   type="button"
+                  id="login-forgot-btn"
                   style={styles.linkButton}
-                  onClick={() => { setTab('forgot'); setError(''); setSuccessMsg(''); }}
+                  onClick={() => { switchTab('forgot'); }}
                 >
                   Forgot Password?
                 </button>
               </div>
             )}
 
-            <button type="submit" className="btn btn-primary" style={styles.submitBtn} disabled={loading}>
-              {loading ? (
-                <div style={styles.loaderRow}>
-                  <div style={styles.spinner} />
-                  <span>Processing...</span>
+            {/* ── OTP DIGIT BOXES (verify-email, forgot-otp) ── */}
+            {isOtpScreen && (
+              <div style={styles.otpSection}>
+                <label style={{ ...styles.formLabel, display: 'block', marginBottom: '12px' }}>
+                  {tab === 'verify-email' ? 'Verification Code' : 'Reset Code'}
+                </label>
+                <div style={styles.otpRow} onPaste={handleOtpPaste}>
+                  {otpDigits.map((digit, i) => (
+                    <input
+                      key={i}
+                      id={`otp-digit-${i}`}
+                      ref={el => otpRefs.current[i] = el}
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={1}
+                      value={digit}
+                      onChange={e => handleOtpChange(i, e.target.value)}
+                      onKeyDown={e => handleOtpKeyDown(i, e)}
+                      style={{
+                        ...styles.otpBox,
+                        borderColor: digit ? 'var(--color-purple)' : 'var(--border-color)',
+                        boxShadow: digit ? '0 0 0 2px rgba(139, 92, 246, 0.15)' : 'none',
+                      }}
+                      autoComplete="one-time-code"
+                    />
+                  ))}
                 </div>
-              ) : (
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <span>{tab === 'login' ? 'Sign In' : tab === 'register' ? 'Create Account' : 'Send Reset Link'}</span>
-                  <ChevronRight size={16} />
-                </div>
-              )}
-            </button>
 
-            {tab === 'forgot' && (
+                {/* Resend code row */}
+                <div style={styles.resendRow}>
+                  {resendCountdown > 0 ? (
+                    <span style={styles.countdownText}>
+                      Resend code in {resendCountdown}s
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      id="otp-resend-btn"
+                      style={styles.resendBtn}
+                      onClick={handleResend}
+                      disabled={loading}
+                    >
+                      <RefreshCw size={13} style={{ marginRight: '5px' }} />
+                      Resend Code
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* ── NEW PASSWORD FIELDS (reset-password) ── */}
+            {tab === 'reset-password' && (
+              <>
+                <div className="form-group">
+                  <label className="form-label">New Password</label>
+                  <div style={styles.inputWrapper}>
+                    <Lock size={16} style={styles.inputIcon} />
+                    <input
+                      id="reset-new-password"
+                      type={showPassword ? 'text' : 'password'}
+                      className="form-input"
+                      placeholder="At least 8 characters"
+                      style={{...styles.inputWithIcon, paddingRight: '40px'}}
+                      value={newPassword}
+                      onChange={e => setNewPassword(e.target.value)}
+                      required
+                    />
+                    <button type="button" style={styles.eyeBtn} onClick={() => setShowPassword(!showPassword)}>
+                      {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                    </button>
+                  </div>
+                </div>
+                <div className="form-group">
+                  <label className="form-label">Confirm Password</label>
+                  <div style={styles.inputWrapper}>
+                    <Lock size={16} style={styles.inputIcon} />
+                    <input
+                      id="reset-confirm-password"
+                      type={showConfirmPassword ? 'text' : 'password'}
+                      className="form-input"
+                      placeholder="Repeat your new password"
+                      style={{...styles.inputWithIcon, paddingRight: '40px'}}
+                      value={confirmPassword}
+                      onChange={e => setConfirmPassword(e.target.value)}
+                      required
+                    />
+                    <button type="button" style={styles.eyeBtn} onClick={() => setShowConfirmPassword(!showConfirmPassword)}>
+                      {showConfirmPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+                    </button>
+                  </div>
+                </div>
+              </>
+            )}
+
+            {/* ── RESET SUCCESS SCREEN ── */}
+            {tab === 'reset-success' && (
+              <div style={styles.successCard}>
+                <CheckCircle2 size={48} style={{ color: '#10b981', marginBottom: '12px' }} />
+                <p style={{ color: 'var(--text-secondary)', fontSize: '14px', margin: 0 }}>
+                  Your password has been reset successfully. You can now log in with your new password.
+                </p>
+              </div>
+            )}
+
+            {/* ── SUBMIT BUTTON ── */}
+            {tab !== 'reset-success' && (
+              <button
+                type="submit"
+                id={`auth-submit-${tab}`}
+                className="btn btn-primary"
+                style={styles.submitBtn}
+                disabled={loading}
+              >
+                {loading ? (
+                  <div style={styles.loaderRow}>
+                    <div style={styles.spinner} />
+                    <span>Processing...</span>
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <span>
+                      {tab === 'login' && 'Sign In'}
+                      {tab === 'register' && 'Create Account'}
+                      {tab === 'verify-email' && 'Verify Email'}
+                      {tab === 'forgot' && 'Send Reset Code'}
+                      {tab === 'forgot-otp' && 'Verify Code'}
+                      {tab === 'reset-password' && 'Reset Password'}
+                    </span>
+                    <ChevronRight size={16} />
+                  </div>
+                )}
+              </button>
+            )}
+
+            {/* ── BACK / NAVIGATION BUTTONS ── */}
+            {tab === 'reset-success' && (
               <button
                 type="button"
-                style={styles.backButton}
-                onClick={() => { setTab('login'); setError(''); setSuccessMsg(''); }}
+                id="reset-success-login-btn"
+                className="btn btn-primary"
+                style={styles.submitBtn}
+                onClick={() => {
+                  switchTab('login');
+                  setNewPassword('');
+                  setConfirmPassword('');
+                }}
               >
                 Back to Sign In
               </button>
             )}
+
+            {(tab === 'forgot' || tab === 'forgot-otp' || tab === 'reset-password') && (
+              <button
+                type="button"
+                id="auth-back-btn"
+                style={styles.backButton}
+                onClick={() => {
+                  if (tab === 'forgot') switchTab('login');
+                  else if (tab === 'forgot-otp') switchTab('forgot');
+                  else if (tab === 'reset-password') switchTab('forgot-otp');
+                }}
+              >
+                <ArrowLeft size={13} style={{ marginRight: '4px', verticalAlign: 'middle' }} />
+                {tab === 'forgot' ? 'Back to Sign In' : 'Go Back'}
+              </button>
+            )}
+
+            {tab === 'verify-email' && (
+              <button
+                type="button"
+                id="verify-email-back-btn"
+                style={styles.backButton}
+                onClick={() => switchTab('login')}
+              >
+                <ArrowLeft size={13} style={{ marginRight: '4px', verticalAlign: 'middle' }} />
+                Back to Sign In
+              </button>
+            )}
           </form>
-
-
-
         </div>
       </div>
     </div>
@@ -396,7 +760,6 @@ const styles = {
     justifyContent: 'space-between',
     borderRight: '1px solid var(--border-color)',
   },
-  // Blur blobs styling
   blob1: {
     position: 'absolute',
     width: '350px',
@@ -593,6 +956,11 @@ const styles = {
     marginTop: '6px',
     marginBottom: '24px',
   },
+  formLabel: {
+    fontSize: '13px',
+    fontWeight: 600,
+    color: 'var(--text-secondary)',
+  },
   tabs: {
     display: 'flex',
     backgroundColor: 'var(--bg-tertiary)',
@@ -735,37 +1103,63 @@ const styles = {
     fontSize: '13.5px',
     marginTop: '16px',
     textAlign: 'center',
-  },
-  demoSection: {
-    marginTop: '28px',
-    borderTop: '1px dashed var(--border-color)',
-    paddingTop: '20px',
-  },
-  demoHeader: {
     display: 'flex',
     alignItems: 'center',
-    gap: '6px',
     justifyContent: 'center',
-    marginBottom: '10px',
+    width: '100%',
   },
-  demoTitle: {
-    fontSize: '11px',
+  // OTP-specific styles
+  otpSection: {
+    marginBottom: '8px',
+  },
+  otpRow: {
+    display: 'flex',
+    gap: '10px',
+    justifyContent: 'center',
+    margin: '0 0 12px 0',
+  },
+  otpBox: {
+    width: '48px',
+    height: '56px',
+    textAlign: 'center',
+    fontSize: '22px',
     fontWeight: 700,
-    color: 'var(--text-muted)',
-    letterSpacing: '1px',
+    fontFamily: 'var(--font-mono, monospace)',
+    backgroundColor: 'var(--bg-tertiary)',
+    border: '2px solid var(--border-color)',
+    borderRadius: 'var(--radius-sm)',
+    color: 'var(--text-primary)',
+    outline: 'none',
+    transition: 'border-color 0.2s, box-shadow 0.2s',
+    caretColor: 'transparent',
   },
-  demoGrid: {
-    display: 'grid',
-    gridTemplateColumns: 'repeat(3, 1fr)',
-    gap: '8px',
+  resendRow: {
+    display: 'flex',
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginTop: '6px',
   },
-  demoBtn: {
+  resendBtn: {
+    background: 'none',
+    border: 'none',
+    color: 'var(--color-blue)',
+    cursor: 'pointer',
+    fontWeight: 600,
+    fontSize: '13px',
     display: 'flex',
     alignItems: 'center',
-    justifyContent: 'center',
-    gap: '4px',
-    fontSize: '11px',
-    padding: '8px 4px',
+  },
+  countdownText: {
+    fontSize: '13px',
+    color: 'var(--text-muted)',
+  },
+  successCard: {
+    display: 'flex',
+    flexDirection: 'column',
+    alignItems: 'center',
+    textAlign: 'center',
+    padding: '20px 0',
+    gap: '8px',
   },
   shakeAnimation: {
     animation: 'shake 0.4s ease-in-out',
@@ -800,11 +1194,19 @@ if (typeof document !== 'undefined') {
       border: 1px solid rgba(15, 23, 42, 0.08) !important;
       box-shadow: 0 25px 50px -12px rgba(15, 23, 42, 0.1) !important;
     }
-    .auth-brand-panel div[style*="blob1"] {
-      animation: rotateBlob 20s infinite alternate ease-in-out;
+    input[id^="otp-digit-"] {
+      appearance: textfield;
+      -moz-appearance: textfield;
     }
-    .auth-brand-panel div[style*="blob2"] {
-      animation: rotateBlob 25s infinite alternate-reverse ease-in-out;
+    input[id^="otp-digit-"]::-webkit-inner-spin-button,
+    input[id^="otp-digit-"]::-webkit-outer-spin-button {
+      appearance: none;
+      -webkit-appearance: none;
+    }
+    input[id^="otp-digit-"]:focus {
+      border-color: var(--color-purple) !important;
+      box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.2) !important;
+      outline: none;
     }
     @media (max-width: 900px) {
       .auth-brand-panel {

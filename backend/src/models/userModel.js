@@ -68,6 +68,12 @@ const User = sequelize.define(
       allowNull: true,
       defaultValue: "Active",
     },
+    email_verified: {
+      type: DataTypes.BOOLEAN,
+      allowNull: false,
+      defaultValue: false,
+      comment: "True once the user has confirmed ownership of their email address via OTP",
+    },
   },
   {
     timestamps: true, // Automatically manages createdAt and updatedAt columns

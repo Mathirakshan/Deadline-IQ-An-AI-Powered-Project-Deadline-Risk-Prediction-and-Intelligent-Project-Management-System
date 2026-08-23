@@ -1,12 +1,13 @@
 # 🎯 DeadlineIQ — AI-Powered Project Management Platform
 
-DeadlineIQ is a modern, full-stack project management platform that integrates intelligent risk prediction, task scheduling, reporting, and team collaboration into a single sleek interface. Built with React and Express, it features a glassmorphic design and uses a Sequelize/MySQL database back-end.
+DeadlineIQ is a modern, full-stack project management platform that integrates intelligent risk prediction, task scheduling, reporting, and team collaboration into a single sleek interface. Built with React and Express, it features a glassmorphic design, Nodemailer OTP email authentication, and a Sequelize/MySQL database back-end.
 
 ---
 
 ## 🚀 Key Features
 
-*   **👥 Role-Based Authentication:** Clean sign-up, login, and profile management with designated roles (Admin, Manager, Member).
+*   **👥 Role-Based Authentication:** Clean sign-up, login, profile management, and role-based permissions (Admin, Manager, Member).
+*   **📧 Secure Email Verification & OTP:** 6-digit email verification upon registration and secure password reset flow powered by Nodemailer and rate-limited endpoints.
 *   **📊 Interactive Dashboard:** High-level metrics showing total projects, tasks, team size, pending logs, and overall project completion status.
 *   **📋 Project & Task Management:** Detailed project views with interactive Kanban-style task boards supporting task dragging, priority settings, assignees, and comment logging.
 *   **🧠 AI-Powered Risk Prediction:** Advanced predictive analysis assessing project velocity, upcoming deadlines, overdue tasks, and budget status to determine risk percentage and provide tailored mitigation guidance.
@@ -22,9 +23,10 @@ DeadlineIQ is a modern, full-stack project management platform that integrates i
 │   ├── src/
 │   │   ├── config/               # Database initialization & default seeder check
 │   │   ├── controllers/          # Express route controllers (Auth, Project, Task, AI, etc.)
-│   │   ├── middleware/           # Authentication validation & Error handling middlewares
+│   │   ├── middleware/           # Auth validation, rate limiters & error handlers
 │   │   ├── models/               # Sequelize Database Models (User, Project, Task, etc.)
-│   │   ├── routes/               # API endpoint routing
+│   │   ├── routes/               # API endpoint routing (authRoutes, projectRoutes, etc.)
+│   │   ├── services/             # Background services (email.service.js for Nodemailer OTP)
 │   │   ├── utils/                # Token generation & helper utilities
 │   │   ├── app.js                # Express app setup (security policies, logging, CORS)
 │   │   └── server.js             # Server startup, db creation check, & port listener
@@ -35,12 +37,15 @@ DeadlineIQ is a modern, full-stack project management platform that integrates i
 │   ├── components/               # React components (Auth, Dashboard, TaskBoard, RiskPrediction, Reports, etc.)
 │   ├── context/                  # AppContext.jsx (State management and backend API connections)
 │   ├── App.jsx                   # Central page router & layout renderer
-│   ├── index.css                 # Custom glassmorphic CSS design system
+│   ├── index.css                 # Custom glassmorphic CSS design system (Tailwind directives)
 │   └── main.jsx                  # Application entry point
 │
+├── .vscode/                      # Editor settings (.vscode/settings.json)
 ├── package.json                  # Root configurations & concurrent dev script
+├── postcss.config.js             # PostCSS plugin configuration
+├── tailwind.config.js            # Tailwind CSS configuration
 ├── vite.config.js                # Vite build configuration
-└── README.md                     # Document files (this file)
+└── README.md                     # Documentation file
 ```
 
 ---
@@ -94,9 +99,16 @@ DB_PORT=3306
 # JWT Configuration
 JWT_SECRET=your_jwt_secret_key_here
 JWT_EXPIRES_IN=1d
+
+# SMTP / Email Configuration
+SMTP_HOST=smtp.gmail.com
+SMTP_PORT=587
+SMTP_USER=your_email@gmail.com
+SMTP_PASSWORD=your_app_password
+SMTP_FROM="DeadlineIQ" <your_email@gmail.com>
 ```
 > [!IMPORTANT]
-> Make sure to update `DB_PASSWORD` with your local MySQL password.
+> Make sure to update `DB_PASSWORD` with your local MySQL password and set up `SMTP_*` variables for email OTP functionality.
 > **Note:** The backend automatically handles database schema creation! There is no need to manually create the `deadlineiq_db` database in your MySQL client; the server creates it if it doesn't exist.
 
 ---
@@ -131,8 +143,18 @@ The backend automatically seeds your database with demo users on its first boot.
 
 The backend exposes the following endpoints (prefixed with `/api/v1`):
 
-*   **Auth:** `/auth/register`, `/auth/login`, `/auth/profile`
+*   **Auth:**
+    *   `POST /auth/register` - User registration
+    *   `POST /auth/login` - User login
+    *   `POST /auth/verify-email` - Verify email using 6-digit OTP
+    *   `POST /auth/resend-verification` - Resend email verification code
+    *   `POST /auth/forgot-password` - Request password reset code
+    *   `POST /auth/verify-reset-code` - Verify password reset OTP
+    *   `POST /auth/reset-password` - Reset account password with code
+    *   `GET /auth/profile` - Get authenticated profile
+    *   `POST /auth/change-password` - Change password (authenticated)
 *   **Projects:** `/projects` (CRUD), `/projects/:id/members`
 *   **Tasks:** `/tasks` (CRUD), `/tasks/:id/comments`, `/tasks/:id/attachments`
 *   **AI Predictions:** `/predictions` (Retrieval & creation)
 *   **Reports:** `/reports` (CRUD & compile)
+

@@ -10,6 +10,8 @@ import { Notification } from "./notificationModel.js";
 import { Report } from "./reportModel.js";
 import { ProgressLog } from "./progressLogModel.js";
 import { UserSettings } from "./userSettingsModel.js";
+import { EmailVerificationToken } from "./emailVerificationTokenModel.js";
+import { PasswordResetToken } from "./passwordResetTokenModel.js";
 
 // Centralizing database and model exports for easy importing and clean association loading
 export {
@@ -25,4 +27,7 @@ export {
   Report,
   ProgressLog,
   UserSettings,
+  EmailVerificationToken,
+  PasswordResetToken,
 };
+

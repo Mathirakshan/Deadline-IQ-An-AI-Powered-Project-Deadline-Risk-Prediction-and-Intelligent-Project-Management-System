@@ -1019,6 +1019,10 @@ export const AppProvider = ({ children }) => {
         body: JSON.stringify({ email, password }),
       });
       const result = await response.json();
+      // Handle unverified email — redirect to verification screen
+      if (result.code === 'EMAIL_NOT_VERIFIED') {
+        return { success: false, emailNotVerified: true, email, message: result.message };
+      }
       if (!response.ok || !result.success) {
         return { success: false, message: result.message || 'Login failed' };
       }
@@ -1031,6 +1035,7 @@ export const AppProvider = ({ children }) => {
       return { success: false, message: 'Could not connect to authentication server.' };
     }
   }, []);
+
 
   const logout = useCallback(() => {
     localStorage.removeItem('deadlineiq_token');
@@ -1078,15 +1083,105 @@ export const AppProvider = ({ children }) => {
         const errMsg = result.errors && result.errors.length > 0 ? result.errors[0] : (result.message || 'Registration failed');
         return { success: false, message: errMsg };
       }
-      const { user, token } = result.data;
-      localStorage.setItem('deadlineiq_token', token);
-      setCurrentUser(mapUserFromBackend(user));
+      // Email verification is now required — do NOT auto-login
+      if (result.data && result.data.requiresEmailVerification) {
+        return { success: true, requiresEmailVerification: true, email: result.data.email };
+      }
       return { success: true };
     } catch (err) {
       console.error('Registration failed', err);
       return { success: false, message: 'Could not connect to authentication server.' };
     }
   }, []);
+
+  /** Verify email OTP after registration */
+  const verifyEmailOTP = useCallback(async (email, code) => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/auth/verify-email`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, code }),
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) {
+        return { success: false, message: result.message || 'Verification failed.' };
+      }
+      return { success: true, message: result.message };
+    } catch (err) {
+      return { success: false, message: 'Could not connect to server.' };
+    }
+  }, []);
+
+  /** Resend email verification OTP */
+  const resendVerificationOTP = useCallback(async (email) => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/auth/resend-verification`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email }),
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) {
+        return { success: false, message: result.message || 'Failed to resend code.' };
+      }
+      return { success: true, message: result.message };
+    } catch (err) {
+      return { success: false, message: 'Could not connect to server.' };
+    }
+  }, []);
+
+  /** Request a password reset OTP */
+  const requestPasswordReset = useCallback(async (email) => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/auth/forgot-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email }),
+      });
+      const result = await response.json();
+      // Always success on frontend — backend never reveals if email exists
+      return { success: true, message: result.message };
+    } catch (err) {
+      return { success: false, message: 'Could not connect to server.' };
+    }
+  }, []);
+
+  /** Verify the password reset OTP code */
+  const verifyPasswordResetCode = useCallback(async (email, code) => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/auth/verify-reset-code`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, code }),
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) {
+        return { success: false, message: result.message || 'Invalid code.' };
+      }
+      return { success: true, message: result.message };
+    } catch (err) {
+      return { success: false, message: 'Could not connect to server.' };
+    }
+  }, []);
+
+  /** Perform the final password reset */
+  const performPasswordReset = useCallback(async (email, code, newPassword) => {
+    try {
+      const response = await fetch(`${API_BASE_URL}/auth/reset-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email, code, newPassword }),
+      });
+      const result = await response.json();
+      if (!response.ok || !result.success) {
+        return { success: false, message: result.message || 'Password reset failed.' };
+      }
+      return { success: true, message: result.message };
+    } catch (err) {
+      return { success: false, message: 'Could not connect to server.' };
+    }
+  }, []);
+
 
   const toggleTheme = useCallback(() => {
     setPreferences(prev => {
@@ -1572,7 +1667,13 @@ export const AppProvider = ({ children }) => {
     deleteTask,
     addBug,
     updateBug,
-    submitDailyProgress
+    submitDailyProgress,
+    // New email verification & password reset API helpers
+    verifyEmailOTP,
+    resendVerificationOTP,
+    requestPasswordReset,
+    verifyPasswordResetCode,
+    performPasswordReset,
   }), [
     users, projects, tasks, bugs, progressLogs, notifications, currentUser, theme,
     currentPage, selectedProjectId, changeCurrentPage, changeSelectedProjectId,
@@ -1580,8 +1681,10 @@ export const AppProvider = ({ children }) => {
     preferences, updatePreferences, alerts, updateAlerts,
     addUser, updateUser, deleteUser, login, logout, changePassword, register, toggleTheme, markAllNotificationsRead,
     addProject, updateProject, deleteProject, archiveProject, unarchiveProject,
-    addTask, updateTask, deleteTask, addBug, updateBug, submitDailyProgress
+    addTask, updateTask, deleteTask, addBug, updateBug, submitDailyProgress,
+    verifyEmailOTP, resendVerificationOTP, requestPasswordReset, verifyPasswordResetCode, performPasswordReset,
   ]);
+
 
   return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 };
