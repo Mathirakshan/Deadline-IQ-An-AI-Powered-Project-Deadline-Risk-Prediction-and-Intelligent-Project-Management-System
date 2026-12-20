@@ -1,0 +1,81 @@
+# Render Blueprint for DeadlineIQ
+# Deploys Backend (Web Service -> TiDB Cloud Serverless) and Frontend (Static Site) independently.
+# Docs: https://render.com/docs/blueprint-spec
+
+services:
+  # ───────────────────────────────────────────────────────────────────────────
+  # 1. Backend API — Node.js / Express Web Service (connects to TiDB Cloud)
+  # ───────────────────────────────────────────────────────────────────────────
+  - type: web
+    name: deadlineiq-api
+    runtime: node
+    plan: free
+    rootDir: backend
+    buildCommand: npm install
+    startCommand: npm start
+    healthCheckPath: /api/v1/healthcheck
+    autoDeploy: true
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: PORT
+        value: 10000
+      # TiDB Cloud Serverless connection URI (set in Render Dashboard)
+      - key: DATABASE_URL
+        sync: false
+      - key: DB_SSL
+        value: "true"
+      - key: DB_SSL_REJECT_UNAUTHORIZED
+        value: "true"
+      - key: DB_AUTO_CREATE
+        value: "false"
+      - key: DB_SYNC_MODE
+        value: safe
+      - key: RUN_SEEDER
+        value: "true"
+      - key: SEED_FORCE_RESET
+        value: "false"
+      # Replace with your deployed frontend URL (e.g. https://deadlineiq-web.onrender.com)
+      - key: CORS_ORIGIN
+        sync: false
+      - key: JWT_SECRET
+        generateValue: true
+      - key: JWT_EXPIRES_IN
+        value: 7d
+      # Optional SMTP credentials for email OTP verification / password reset
+      - key: SMTP_HOST
+        value: smtp.gmail.com
+      - key: SMTP_PORT
+        value: "587"
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASSWORD
+        sync: false
+      - key: SMTP_FROM
+        sync: false
+
+  # ───────────────────────────────────────────────────────────────────────────
+  # 2. Frontend UI — Vite + React + BoardUI Static Site
+  # ───────────────────────────────────────────────────────────────────────────
+  - type: web
+    name: deadlineiq-web
+    runtime: static
+    rootDir: frontend
+    buildCommand: npm install && npm run build
+    staticPublishPath: dist
+    autoDeploy: true
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    headers:
+      - path: /*
+        name: X-Frame-Options
+        value: SAMEORIGIN
+      - path: /*
+        name: X-Content-Type-Options
+        value: nosniff
+    envVars:
+      # Set to https://<your-backend-service>.onrender.com/api/v1
+      - key: VITE_API_URL
+        sync: false

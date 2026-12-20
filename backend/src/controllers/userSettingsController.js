@@ -30,20 +30,18 @@ export const updateUserSettings = async (req, res, next) => {
   try {
     const { preferences, alerts } = req.body;
 
-    const settings = await UserSettings.findOne({
+    const [settings] = await UserSettings.findOrCreate({
       where: { user_id: req.user.id },
     });
 
-    if (!settings) {
-      throw new ApiError(404, "User settings profile not found.");
-    }
-
     if (preferences) {
-      settings.preferences = { ...settings.preferences, ...preferences };
+      settings.preferences = { ...(settings.preferences || {}), ...preferences };
+      settings.changed("preferences", true);
     }
 
     if (alerts) {
-      settings.alerts = { ...settings.alerts, ...alerts };
+      settings.alerts = { ...(settings.alerts || {}), ...alerts };
+      settings.changed("alerts", true);
     }
 
     await settings.save();

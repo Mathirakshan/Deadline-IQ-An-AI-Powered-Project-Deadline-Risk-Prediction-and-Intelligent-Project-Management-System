@@ -6,6 +6,7 @@ import rateLimit from "express-rate-limit";
 import { errorHandler } from "./middleware/errorHandler.js";
 import { ApiError } from "./utils/apiError.js";
 import { ApiResponse } from "./utils/apiResponse.js";
+import { sequelize } from "./config/database.js";
 import authRouter from "./routes/authRoutes.js";
 import projectRouter from "./routes/projectRoutes.js";
 import taskRouter from "./routes/taskRoutes.js";
@@ -19,52 +20,110 @@ import userSettingsRouter from "./routes/userSettingsRoutes.js";
 
 const app = express();
 
-// 1. CORS Configuration
+// Required on Render (and other reverse-proxied hosts) for accurate client IPs & rate limiting
+app.set("trust proxy", 1);
+
+// 1. CORS Configuration (supports comma-separated origins for Render + local dev)
+const allowedOrigins = (process.env.CORS_ORIGIN || "")
+  .split(",")
+  .map((o) => o.trim().replace(/\/+$/, ""))
+  .filter(Boolean);
+
 app.use(
   cors({
-    origin: process.env.CORS_ORIGIN || "*",
-    methods: ["GET", "POST", "PUT", "DELETE", "PATCH"],
+    origin(origin, callback) {
+      // Allow server-to-server requests (curl, Render health checks, Postman)
+      if (!origin) return callback(null, true);
+      if (allowedOrigins.length === 0 || allowedOrigins.includes("*")) {
+        return callback(null, true);
+      }
+      const normalized = origin.replace(/\/+$/, "");
+      if (allowedOrigins.includes(normalized)) {
+        return callback(null, true);
+      }
+      return callback(new ApiError(403, `CORS origin ${origin} is not allowed`));
+    },
+    methods: ["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"],
     credentials: true,
+    allowedHeaders: ["Content-Type", "Authorization"],
   })
 );
 
 // 2. Helmet Security Headers
-app.use(helmet());
+app.use(
+  helmet({
+    crossOriginResourcePolicy: { policy: "cross-origin" },
+  })
+);
 
 // 3. Request Logging with Morgan
-// Log requests only when not running tests
 if (process.env.NODE_ENV !== "test") {
-  app.use(morgan("dev"));
+  app.use(morgan(process.env.NODE_ENV === "production" ? "combined" : "dev"));
 }
 
 // 4. Request Parsing Middlewares
-app.use(express.json({ limit: "16kb" })); // Parse JSON payloads
-app.use(express.urlencoded({ extended: true, limit: "16kb" })); // Parse URL-encoded payloads
+app.use(express.json({ limit: "1mb" }));
+app.use(express.urlencoded({ extended: true, limit: "1mb" }));
 
 // 5. Rate Limiting Middleware
 const limiter = rateLimit({
-  windowMs: parseInt(process.env.RATE_LIMIT_WINDOW_MS) || 900000, // 15 mins default
-  max: parseInt(process.env.RATE_LIMIT_MAX) || 100, // limit each IP to 100 requests per window
-  standardHeaders: true, // Return rate limit info in the `RateLimit-*` headers
-  legacyHeaders: false, // Disable the `X-RateLimit-*` headers
+  windowMs: parseInt(process.env.RATE_LIMIT_WINDOW_MS) || 900000,
+  max: parseInt(process.env.RATE_LIMIT_MAX) || 200,
+  standardHeaders: true,
+  legacyHeaders: false,
   message: {
     success: false,
     statusCode: 429,
-    message: "Too many requests from this IP, please try again after 15 minutes.",
+    message: "Too many requests from this IP, please try again shortly.",
   },
 });
 if (process.env.NODE_ENV === "production") {
   app.use("/api/", limiter);
 }
 
-// 6. Base Health Check Route
-app.get("/api/v1/healthcheck", (req, res) => {
-  return res
-    .status(200)
-    .json(new ApiResponse(200, { status: "OK", uptime: process.uptime() }, "Server is running smoothly"));
+// 6. Root & Health Check Routes (Render healthCheckPath target)
+app.get("/", (req, res) => {
+  return res.status(200).json(
+    new ApiResponse(
+      200,
+      { service: "DeadlineIQ API", version: "2.0.0", health: "/api/v1/healthcheck" },
+      "DeadlineIQ API is online"
+    )
+  );
 });
 
-// Auth Routes registration
+app.get("/api/v1/healthcheck", async (req, res) => {
+  try {
+    await sequelize.authenticate();
+    return res.status(200).json(
+      new ApiResponse(
+        200,
+        {
+          status: "OK",
+          database: "connected",
+          environment: process.env.NODE_ENV || "development",
+          uptime: Math.round(process.uptime()),
+          timestamp: new Date().toISOString(),
+        },
+        "Server and database are healthy"
+      )
+    );
+  } catch (error) {
+    return res.status(503).json(
+      new ApiResponse(
+        503,
+        {
+          status: "DEGRADED",
+          database: "disconnected",
+          error: process.env.NODE_ENV === "production" ? "Database unreachable" : error.message,
+        },
+        "Database connectivity check failed"
+      )
+    );
+  }
+});
+
+// API Routes registration
 app.use("/api/v1/auth", authRouter);
 app.use("/api/v1/projects", projectRouter);
 app.use("/api/v1/tasks", taskRouter);
